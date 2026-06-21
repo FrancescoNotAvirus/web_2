@@ -1,0 +1,171 @@
+<!DOCTYPE HTML PUBLIC "-//W3C//DTD HTML 3.2 Final//EN">
+<HTML>
+<HEAD>
+<TITLE>SpiderCrawler 3.0</TITLE>
+<SCRIPT>
+// Global variables to track the crawl state
+var pagesToCrawl = [];
+var crawledPages = {};
+var keywordGlobal = "";
+var domainGlobal = "";
+var maxPages = 15; // Safeguard so your browser doesn't crash
+
+function startCrawl() {
+    var domainInput = document.forms['crawlerForm'].elements['domain'].value.trim();
+    var keywordInput = document.forms['crawlerForm'].elements['keyword'].value.trim().toLowerCase();
+    var resultsTable = document.getElementById('resultsTable');
+    
+    resultsTable.innerHTML = "<TR><TD><B>Status:</B> Initializing spider protocols... Please wait...</TD></TR>";
+    
+    if (!domainInput || !keywordInput) {
+        resultsTable.innerHTML = "<TR><TD><FONT COLOR='#FF0000'><B>Error:</B> Both Domain and Keyword are required.</FONT></TD></TR>";
+        return;
+    }
+    
+    // Normalize URL format
+    if (domainInput.indexOf('http://') !== 0 && domainInput.indexOf('https://') !== 0) {
+        domainInput = 'https://' + domainInput;
+    }
+    
+    // Clean up domain to track boundaries
+    var urlObj = new URL(domainInput);
+    domainGlobal = urlObj.origin; 
+    keywordGlobal = keywordInput;
+    pagesToCrawl = [domainGlobal];
+    crawledPages = {};
+    
+    // Fire up the engine
+    processNextPage();
+}
+
+function processNextPage() {
+    var resultsTable = document.getElementById('resultsTable');
+    
+    // Stop if we ran out of pages or hit the safety ceiling
+    if (pagesToCrawl.length === 0 || Object.keys(crawledPages).length >= maxPages) {
+        var finishRow = document.createElement('TR');
+        finishRow.innerHTML = "<TD><HR><B>Crawl Complete.</B> Crawled " + Object.keys(crawledPages).length + " unique pages inside this domain.</TD>";
+        resultsTable.appendChild(finishRow);
+        return;
+    }
+    
+    var currentUrl = pagesToCrawl.shift();
+    
+    // Skip if already visited
+    if (crawledPages[currentUrl]) {
+        processNextPage();
+        return;
+    }
+    
+    crawledPages[currentUrl] = true;
+    
+    // We use an allorigins proxy wrapper to bypass CORS blocks natively in the browser
+    var proxyUrl = 'https://api.allorigins.win/get?url=' + encodeURIComponent(currentUrl);
+    
+    fetch(proxyUrl)
+        .then(function(response) {
+            if (response.ok) return response.json();
+            throw new Error('Network error');
+        })
+        .then(function(data) {
+            var htmlContent = data.contents;
+            if (!htmlContent) {
+                processNextPage();
+                return;
+            }
+            
+            // 1. Analyze page text content for the keyword
+            var lowerHtml = htmlContent.toLowerCase();
+            if (lowerHtml.indexOf(keywordGlobal) !== -1) {
+                // Extract a rough title
+                var titleMatches = htmlContent.match(/<title[^>]*>([\s\S]*?)<\/title>/i);
+                var displayTitle = (titleMatches && titleMatches[1]) ? titleMatches[1].trim() : currentUrl;
+                
+                // Print match to screen instantly
+                var matchRow = document.createElement('TR');
+                matchRow.innerHTML = "<TD><FONT SIZE='4'><A HREF='" + currentUrl + "' TARGET='_blank'><B>" + displayTitle + "</B></A></FONT><BR><FONT COLOR='#008000'>" + currentUrl + "</FONT><BR><FONT SIZE='2'>Match found in source code document data.</FONT><BR><BR></TD>";
+                resultsTable.appendChild(matchRow);
+            }
+            
+            // 2. Extract links inside the HTML to crawl deeper
+            var linkRegex = /href=["']([^"']+)["']/g;
+            var match;
+            while ((match = linkRegex.exec(htmlContent)) !== null) {
+                var foundLink = match[1];
+                
+                // Handle relative paths (e.g., /about or index.html)
+                if (foundLink.indexOf('/') === 0) {
+                    foundLink = domainGlobal + foundLink;
+                } else if (foundLink.indexOf('http') !== 0) {
+                    foundLink = domainGlobal + '/' + foundLink;
+                }
+                
+                // Ensure the crawler stays ONLY on the target domain
+                if (foundLink.indexOf(domainGlobal) === 0 && !crawledPages[foundLink] && pagesToCrawl.indexOf(foundLink) === -1) {
+                    pagesToCrawl.push(foundLink);
+                }
+            }
+            
+            // Move onto the next link in line
+            processNextPage();
+        })
+        .catch(function() {
+            // If a page errors or is blocked, keep moving
+            processNextPage();
+        });
+}
+</SCRIPT>
+</HEAD>
+<BODY BGCOLOR="#FFFFFF" TEXT="#000000" LINK="#0000FF" VLINK="#551A8B" ALINK="#FF0000">
+
+<CENTER>
+    <TABLE BORDER="0" CELLSPACING="0" CELLPADDING="5">
+        <TR>
+            <TD ALIGN="CENTER">
+                <FONT SIZE="7" FACE="Courier New, Courier"><B><FONT COLOR="#008000">S</FONT>pider<FONT COLOR="#000000">C</FONT>rawler</B></FONT>
+                <BR>
+                <FONT SIZE="2"><I>Real-time Client-Side Domain Indexer v3.0</I></FONT>
+            </TD>
+        </TR>
+    </TABLE>
+
+    <BR>
+
+    <FORM NAME="crawlerForm" ACTION="javascript:startCrawl();">
+        <TABLE BORDER="1" BGCOLOR="#EAEAEA" CELLSPACING="0" CELLPADDING="12">
+            <TR>
+                <TD ALIGN="RIGHT"><B>Target Domain Root:</B></TD>
+                <TD><INPUT TYPE="text" NAME="domain" SIZE="35" VALUE="example.com"></TD>
+            </TR>
+            <TR>
+                <TD ALIGN="RIGHT"><B>Keyword Search:</B></TD>
+                <TD><INPUT TYPE="text" NAME="keyword" SIZE="35" VALUE="domain"></TD>
+            </TR>
+            <TR>
+                <TD COLSPAN="2" ALIGN="CENTER">
+                    <INPUT TYPE="submit" VALUE="Deploy Spider & Map Site">
+                </TD>
+            </TR>
+        </TABLE>
+    </FORM>
+</CENTER>
+
+<BR><BR>
+
+<TABLE BORDER="0" WIDTH="85%" ALIGN="CENTER" CELLSPACING="0" CELLPADDING="2">
+    <TR>
+        <TD>
+            <FONT SIZE="4" FACE="Arial"><B>Live Indexing Results:</B></FONT>
+            <HR>
+            <TABLE ID="resultsTable" BORDER="0" WIDTH="100%">
+                <TR><TD><I>Enter configuration options above and deploy spider to run local index pass...</I></TD></TR>
+            </TABLE>
+        </TD>
+    </TR>
+</TABLE>
+
+<BR><BR><HR WIDTH="85%"><BR>
+<CENTER><FONT SIZE="2">Warning: Spider parsing respects boundary policies. Max sweep depth capped at 15 pages.</FONT></CENTER>
+
+</BODY>
+</HTML>
